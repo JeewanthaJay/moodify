@@ -8,6 +8,8 @@ process.env.YOUTUBE_API_KEY = "";
 process.env.TRUST_PROXY = "";
 process.env.YOUTUBE_DAILY_SEARCH_BUDGET = "";
 process.env.DATABASE_PATH = ":memory:";
+process.env.DATABASE_URL = "";
+process.env.POSTGRES_URL = "";
 
 const app = require("../server");
 const db = require("../db");
@@ -109,7 +111,7 @@ test("registration hashes the password, creates a session cookie and rejects dup
   assert.match(pair, /^moodify_session=[a-f0-9]{64}$/);
   userACookie = pair;
 
-  const stored = db.findUserByEmail("test@example.com");
+  const stored = await db.findUserByEmail("test@example.com");
   assert.match(stored.password_hash, /^scrypt:[a-f0-9]+:[a-f0-9]+$/);
   assert.notEqual(stored.password_hash, "password123");
 
@@ -398,7 +400,7 @@ test("deleting an account requires the password and removes every stored record"
 
   assert.equal((await request("/api/me/watchlist/movie/42", { method: "PUT", cookieValue: cookie, body: { title: "Kept until deletion", year: "2020" } })).response.status, 204);
   assert.equal((await request("/api/me/history/mood", { method: "POST", cookieValue: cookie, body: { mood: "chill" } })).response.status, 200);
-  db.recordView(userId, { mediaType: "movie", tmdbId: 42, title: "Kept until deletion", year: "2020", posterPath: null, overview: "", voteAverage: 7 });
+  await db.recordView(userId, { mediaType: "movie", tmdbId: 42, title: "Kept until deletion", year: "2020", posterPath: null, overview: "", voteAverage: 7 });
 
   assert.equal((await request("/api/me", { method: "DELETE" })).response.status, 401);
   const noPassword = await request("/api/me", { method: "DELETE", cookieValue: cookie, body: {} });
@@ -420,7 +422,7 @@ test("deleting an account requires the password and removes every stored record"
   assert.equal(rowsFor("watchlist"), 0);
   assert.equal(rowsFor("mood_history"), 0);
   assert.equal(rowsFor("view_history"), 0);
-  assert.equal(db.findUserByEmail("delete@example.com"), null);
+  assert.equal(await db.findUserByEmail("delete@example.com"), null);
 
   assert.equal((await request("/api/auth/login", { method: "POST", body: { email: "delete@example.com", password: "password123" } })).response.status, 401);
   const registeredAgain = await request("/api/auth/register", { method: "POST", body: { email: "delete@example.com", password: "password123", name: "New Owner" } });
@@ -460,7 +462,7 @@ test("account export returns all stored data without password material", async (
 
   assert.equal((await request("/api/me/watchlist/movie/7", { method: "PUT", cookieValue: cookie, body: { title: "Exported Film", year: "2021" } })).response.status, 204);
   assert.equal((await request("/api/me/history/mood", { method: "POST", cookieValue: cookie, body: { mood: "hyped" } })).response.status, 200);
-  db.recordView(userId, { mediaType: "movie", tmdbId: 8, title: "Exported View", year: "2022", posterPath: null, overview: "", voteAverage: 8.1 });
+  await db.recordView(userId, { mediaType: "movie", tmdbId: 8, title: "Exported View", year: "2022", posterPath: null, overview: "", voteAverage: 8.1 });
 
   const exported = await request("/api/me/export", { cookieValue: cookie });
   assert.equal(exported.response.status, 200);

@@ -5,9 +5,10 @@ A responsive mood-based movie and series discovery site with a matching YouTube 
 **Live demo:** https://moodify-wheat-xi.vercel.app — **Source:** https://github.com/JeewanthaJay/moodify
 
 ## Requirements
-- **Node.js 22.5 or newer** (`engines.node` is `22.x`; the built-in `node:sqlite` module stores accounts and history, so there is no native database package to compile)
+- **Node.js 22.5 or newer** (`engines.node` is `22.x`; local development uses the built-in `node:sqlite` module, so there is no native database package to compile)
 - A TMDB API key (v3 auth)
 - A Google API key with YouTube Data API v3 enabled (needed for music discovery)
+- Optional for deployment: a Postgres connection string such as Neon's `DATABASE_URL` (the included Vercel setup provisions Neon automatically; see "Deploy on Vercel")
 
 ## Setup
 1. Open this folder in VS Code.
@@ -24,7 +25,7 @@ A responsive mood-based movie and series discovery site with a matching YouTube 
    ```
 5. Open `http://localhost:3000` in your browser. Do not use Live Server for this project; use the Express server.
 
-The database is created automatically at `data/moodify.db` on first start. Never share `.env.local`, the database file, or upload either to GitHub. Both are listed in `.gitignore`.
+Local development stores accounts, sessions, watchlists and history in SQLite at `data/moodify.db`, created automatically on first start. If `DATABASE_URL` (or `POSTGRES_URL`) is set, the same data is stored in Postgres instead and the tables are created automatically; the Vercel deployment uses Neon for this. Never share `.env.local`, the database file, or upload either to GitHub. Both are listed in `.gitignore`.
 
 ## Features
 - **Brand identity**: a custom SVG logo (amber badge, play dial and teal mood dot) in the header, hero illustration, footer and favicon
@@ -80,7 +81,8 @@ If you do not configure the YouTube key, movie and TV features continue to work,
 | --- | --- | --- |
 | `TMDB_API_KEY` | Yes | TMDB v3 API key |
 | `YOUTUBE_API_KEY` | For music | YouTube Data API v3 key |
-| `DATABASE_PATH` | No | SQLite file path for accounts, sessions, watchlists and history. Default `data/moodify.db`; use `:memory:` for throwaway tests. |
+| `DATABASE_URL` | For cloud persistence | Postgres connection string (Neon pooler URL works). When set, accounts, sessions, watchlists and history are stored in Postgres over HTTP via `@neondatabase/serverless`; `POSTGRES_URL` is accepted as a fallback. Unset locally, the app uses SQLite. |
+| `DATABASE_PATH` | No | SQLite file path used when `DATABASE_URL` is unset. Default `data/moodify.db`; use `:memory:` for throwaway tests. |
 | `TRUST_PROXY` | Hosting only | Set to `1` (number of reverse-proxy hops) on Render, Railway, Heroku, Nginx, etc. so rate limiting sees real client IPs. Leave unset locally. |
 | `YOUTUBE_DAILY_SEARCH_BUDGET` | No | Upstream YouTube searches allowed per Pacific-time day. Default `90`. Set to `0` to disable the local guard. |
 | `WATCH_REGION` | No | Two-letter TMDB region code for "Where to watch" listings. Default `IN` because TMDB/JustWatch has no provider data for Sri Lanka (`LK`); set the audience's country, e.g. `US` or `GB`. The region name is shown in the UI. |
@@ -88,7 +90,7 @@ If you do not configure the YouTube key, movie and TV features continue to work,
 | `NODE_ENV` | No | Set to `production` when deployed (also marks the session cookie `Secure`). |
 
 ## API routes
-- `GET /api/health`
+- `GET /api/health` — key configuration flags and the active `database` backend (`sqlite` or `postgres`)
 - `GET /api/recommendations?mood=chill&type=movie`
 - `GET /api/search?q=interstellar&type=multi`
 - `GET /api/details/:type/:id` — details, videos, recommendations and `watchProviders` for `WATCH_REGION`
@@ -116,7 +118,7 @@ Unknown `/api/*` routes return a JSON 404. State-changing `/api` requests that t
 ```
 server.js             Express server, security headers, API routes
 auth.js               Password hashing, session cookies and auth middleware
-db.js                 SQLite schema and queries (users, sessions, watchlist, history)
+db.js                 Storage layer: Postgres (Neon over HTTP) when DATABASE_URL is set, otherwise local SQLite (users, sessions, watchlist, history)
 public/index.html     Page markup (no inline scripts, styles or event handlers)
 public/styles.css     All styling
 public/app.js         All browser-side behaviour
@@ -124,8 +126,8 @@ public/favicon.svg    Site icon
 tests/server.test.js  API, CSP and security-header tests
 tests/accounts.test.js Account, password, deletion, watchlist and history tests
 api/index.js          Vercel serverless entry point (exports the Express app)
-vercel.json           Vercel build/route config (all traffic goes through Express)
-data/moodify.db       Auto-created SQLite database (git-ignored)
+vercel.json           Vercel build/route config (all traffic goes through Express, functions run in sin1)
+data/moodify.db       Auto-created local SQLite database (git-ignored)
 .env.example          Environment variable template
 ```
 
@@ -136,10 +138,12 @@ The repo is linked to the Vercel project `jeewanthajays-projects/moodify`; pushe
 npx vercel --prod
 ```
 
-- `vercel.json` bundles `public/**` with the `api/index.js` function and routes every request through the Express app, so the Helmet headers and the strict CSP also apply to the HTML page served on Vercel.
-- Production environment variables set in the Vercel project: `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `DATABASE_PATH=/tmp/moodify.db`, `TRUST_PROXY=1`, `WATCH_REGION=IN`.
-- **SQLite on Vercel is ephemeral.** Serverless functions have no persistent disk, so the database lives in `/tmp` and is lost on cold starts and not shared between instances. Guest features (recommendations, search, details, "Where to watch", music, the local saved list) work normally, but accounts, sessions, the synced watchlist and history can reset at any time on Vercel. For persistent accounts on Vercel, swap the storage in `db.js` for a hosted database (e.g. Turso/libSQL, Neon Postgres or Vercel Postgres) and set its credentials as environment variables; or deploy the same repo to a host with a persistent disk (Render, Railway, Fly.io, a VPS) and point `DATABASE_PATH` at that volume.
-- Rate limits, the YouTube search cache and the daily search budget are in-memory per function instance, so on serverless they reset on cold starts and are not shared between instances.
+- `vercel.json` bundles `public/**` with the `api/index.js` function and routes every request through the Express app, so the Helmet headers and the strict CSP also apply to the HTML page served on Vercel. Functions are pinned to the `sin1` (Singapore) region, next to the database.
+- **Database: Neon Postgres (free plan), integrated through Vercel Marketplace.** The resource `moodify-db` (Neon Free, region `sin1`) is connected to the project for production, preview and development, and Vercel injects `DATABASE_URL` (plus `POSTGRES_URL`, `PGHOST`, etc.) automatically. `db.js` detects `DATABASE_URL`, stores every account/session/watchlist/history row in Postgres over HTTP (`@neondatabase/serverless`) and creates the tables on first use, so data now survives cold starts and is shared by all function instances.
+- **Local development stays on SQLite:** without `DATABASE_URL`, `db.js` keeps using `data/moodify.db` and the test suite runs offline against `:memory:`. To point a local server at Neon instead, run `npx vercel env pull .env.neon` and copy its `DATABASE_URL` line into `.env.local` (delete the rest of that pulled file and never commit it).
+- Other production environment variables: `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `TRUST_PROXY=1`, `WATCH_REGION=IN`. (`DATABASE_PATH` is no longer needed on Vercel.)
+- Neon Free auto-suspends the compute after a few minutes idle; the first database request after that takes roughly an extra second to wake it. Its free plan (0.5 GB storage, monthly compute hours) is far more than this app needs; check the Neon pricing page for current limits.
+- Rate limits, the YouTube search cache and the daily search budget are still in-memory per function instance, so on serverless they reset on cold starts and are not shared between instances. Only the database is shared.
 
 ## Security notes
 - **Content Security Policy** is enabled through Helmet. `default-src` is `'self'`; scripts and frames are allowed only from YouTube and jsDelivr for the face-expression library/weights; styles are `'self'` only. Inline scripts, inline style attributes and inline event handlers are not allowed.
@@ -148,12 +152,12 @@ npx vercel --prod
 - **Account security:** `scrypt` password hashes with per-user salts, constant-time password comparison, hashed session tokens, `HttpOnly`/`SameSite=Lax` cookies, generic login errors and validation on every account/history payload. Registration and login have their own 20-attempts / 15-minutes limiter; password change and account deletion require the current password and share a 30-attempts / 15-minutes limiter.
 - **Rate limiting:** 300 requests / 15 minutes per client on `/api`, 15 music searches / 15 minutes per client on `/api/music`, 20 auth attempts / 15 minutes per client on register/login and 30 on password change / account deletion. Limiter state, the YouTube search cache and the daily search counter live in memory, so they are per server instance; use a shared store (e.g. a Redis-backed rate-limit store) before running multiple instances behind a load balancer.
 - **CSRF and caching:** session cookies are `SameSite=Lax`, and state-changing `/api` requests from a cross-site browser context (`Sec-Fetch-Site: cross-site`) are rejected. API responses for `/api/auth*` and `/api/me*` are `Cache-Control: no-store`; signed-in detail responses are `private, no-store`.
-- **Graceful shutdown:** `SIGINT`/`SIGTERM` stop accepting connections, close the SQLite handle (checkpointing WAL changes) and exit.
+- **Graceful shutdown:** `SIGINT`/`SIGTERM` stop accepting connections, close the local SQLite handle (checkpointing WAL changes) and exit.
 - **Body and input limits:** JSON bodies are capped at 32kb; text fields, poster paths, ids, history limits, merge batch sizes and watchlist size are validated and bounded server-side. Non-string credentials are rejected rather than coerced.
 - **Timeouts:** TMDB and YouTube calls time out after 10 seconds.
 - **Headers:** Helmet adds the standard hardening headers and removes `X-Powered-By`.
 - **Local-only media:** camera feeds never leave the browser; the opt-in tools are off by default.
-- **SQLite:** `node:sqlite` is still marked experimental in Node 22, so the start scripts pass `--disable-warning=ExperimentalWarning` to keep logs clean. The database uses WAL mode and a busy timeout. Keep the `data/` folder on a persistent disk and back it up. Run a single app instance against one SQLite file; for horizontal scaling, move the tables to a client/server database (PostgreSQL/MySQL) and the in-memory limiter/cache to Redis.
+- **Storage:** with `DATABASE_URL` set, queries are sent to Postgres over HTTPS by `@neondatabase/serverless` (no database password ever reaches the browser) and every query carries a 12-second timeout. Without it, local SQLite via `node:sqlite` is used; that module is still marked experimental in Node 22, so the start scripts pass `--disable-warning=ExperimentalWarning` to keep logs clean, and the file uses WAL mode and a busy timeout. Keep `data/` on a persistent disk and back it up, and run a single app instance against one SQLite file. On Postgres, table creation is idempotent (`CREATE TABLE IF NOT EXISTS`) and runs once per function instance.
 
 ## Tests
 ```bash
@@ -164,14 +168,14 @@ The 27 tests run fully offline against an in-memory database with mocked TMDB/Yo
 ## Notes
 - This product uses the TMDB API but is not endorsed or certified by TMDB. Streaming availability data in the details dialog ("Where to watch") is provided by JustWatch through TMDB and can change at any time.
 - Review TMDB's current attribution, API usage and commercial licensing terms, and YouTube API Services Terms of Service, before a public/commercial launch.
-- This is a launch-preparation starter, not a complete security audit. Before a public launch, also add a privacy policy, cookie/consent notice if you add analytics, email verification and password reset, and test camera permissions over HTTPS. If you run more than one server instance, move rate limiting to a shared store and the database to a client/server database.
+- This is a launch-preparation starter, not a complete security audit. Before a public launch, also add a privacy policy, cookie/consent notice if you add analytics, email verification and password reset, and test camera permissions over HTTPS. If you run more than one server instance, move rate limiting and the music cache to a shared store (e.g. Redis); the database already supports multiple instances through Postgres.
 
 ## Public hosting checklist
-1. Choose a Node.js 22.x host that supports Express apps and **persistent disk storage** if you keep SQLite. Many free tiers (including Vercel serverless functions, which fall back to `/tmp/moodify.db`) have ephemeral filesystems that wipe the SQLite file on redeploy/cold start; use a persistent volume and point `DATABASE_PATH` at it, or migrate to a managed/hosted database. See "Deploy on Vercel" above for what works on Vercel today.
+1. Choose a Node.js 22.x host that supports Express apps. **Either** set `DATABASE_URL` to a hosted Postgres database (Neon's free plan works; on Vercel it is provisioned through the Marketplace integration) **or** use a host with a persistent disk and keep SQLite via `DATABASE_PATH`. Serverless filesystems such as Vercel's `/tmp` are ephemeral, so the SQLite fallback there loses data on cold starts; Postgres is the durable option. See "Deploy on Vercel" above for the setup already used there.
 2. Deploy the project folder/repository and use `npm install` during build and `npm start` to run it.
-3. In the host's Environment Variables settings, add `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `NODE_ENV=production`, and `TRUST_PROXY=1` (if behind one proxy hop). Do not upload `.env.local` or expose either key in frontend JavaScript.
+3. In the host's Environment Variables settings, add `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `NODE_ENV=production`, and `TRUST_PROXY=1` (if behind one proxy hop); add `DATABASE_URL` for Postgres. Do not upload `.env.local` or expose any key in frontend JavaScript.
 4. Make sure HTTPS is enabled; production session cookies are `Secure`.
-5. Open `/api/health` on the deployed domain; it should return `ok: true`, `tmdbKeyConfigured: true` and `youtubeKeyConfigured: true` without revealing either key.
-6. Back up the SQLite file (or managed database) and decide a retention/deletion policy for accounts and history. Remember to run a single instance against the SQLite file.
+5. Open `/api/health` on the deployed domain; it should return `ok: true`, `tmdbKeyConfigured: true`, `youtubeKeyConfigured: true` and `database: "postgres"` (or `"sqlite"` on a disk-backed host) without revealing any secrets.
+6. Back up the Postgres database (Neon keeps automatic backups/branches on paid plans; use `pg_dump` for your own copies) or the SQLite file, and decide a retention/deletion policy for accounts and history. Run a single instance against a SQLite file.
 7. Test registration, sign-in/out, password change, account deletion, watchlist sync, history recording, search, details, recommendations and the music player on mobile and desktop.
 8. Before public/commercial launch, review TMDB and YouTube terms as noted above.

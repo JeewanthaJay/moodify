@@ -8,6 +8,8 @@ process.env.YOUTUBE_API_KEY = "";
 process.env.TRUST_PROXY = "";
 process.env.YOUTUBE_DAILY_SEARCH_BUDGET = "";
 process.env.DATABASE_PATH = ":memory:";
+process.env.DATABASE_URL = "";
+process.env.POSTGRES_URL = "";
 
 const app = require("../server");
 
@@ -57,7 +59,7 @@ after(() => {
 test("health endpoint reports key status without leaking keys", async () => {
   const { response, body } = await getJson("/api/health");
   assert.equal(response.status, 200);
-  assert.deepEqual(body, { ok: true, tmdbKeyConfigured: false, youtubeKeyConfigured: false });
+  assert.deepEqual(body, { ok: true, tmdbKeyConfigured: false, youtubeKeyConfigured: false, database: "sqlite" });
 });
 
 test("page is served with a strict CSP, external assets and no AI branding", async () => {

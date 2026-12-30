@@ -67,10 +67,10 @@ function getSessionToken(req) {
   return typeof token === "string" && /^[a-f0-9]{64}$/.test(token) ? token : null;
 }
 
-function startSession(res, userId) {
+async function startSession(res, userId) {
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS).toISOString();
-  db.createSession(hashToken(token), userId, expiresAt);
+  await db.createSession(hashToken(token), userId, expiresAt);
   res.cookie(SESSION_COOKIE, token, { ...cookieOptions(), maxAge: SESSION_TTL_MS });
 }
 
@@ -78,18 +78,18 @@ function clearSession(res) {
   res.clearCookie(SESSION_COOKIE, cookieOptions());
 }
 
-function endSession(req, res) {
+async function endSession(req, res) {
   const token = getSessionToken(req);
-  if (token) db.deleteSession(hashToken(token));
+  if (token) await db.deleteSession(hashToken(token));
   clearSession(res);
 }
 
-function attachUser(req, _res, next) {
+async function attachUser(req, _res, next) {
   req.user = null;
   const token = getSessionToken(req);
   if (token) {
     try {
-      req.user = db.getSessionUser(hashToken(token), new Date().toISOString());
+      req.user = await db.getSessionUser(hashToken(token), new Date().toISOString());
     } catch (err) {
       console.error("Session lookup failed:", err.message);
       req.user = null;

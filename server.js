@@ -285,7 +285,7 @@ app.get("/api/details/:type/:id", asyncRoute(async (req, res) => {
   // Signed-in users get their viewed titles recorded automatically.
   if (req.user) {
     try {
-      db.recordView(req.user.id, {
+      await db.recordView(req.user.id, {
         mediaType: type,
         tmdbId: id,
         title: String(details.title || details.name || "Untitled").slice(0, 300),
@@ -374,17 +374,18 @@ app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
   if (!EMAIL_PATTERN.test(email) || email.length > 254) return res.status(400).json({ error: "Enter a valid email address." });
   if (password.length < 8 || password.length > 128) return res.status(400).json({ error: "Password must be at least 8 characters (max 128)." });
   if (!name) return res.status(400).json({ error: "Enter a name (or use an email with a local part)." });
-  if (db.findUserByEmail(email)) return res.status(409).json({ error: "An account with this email already exists. Sign in instead." });
+  if (await db.findUserByEmail(email)) return res.status(409).json({ error: "An account with this email already exists. Sign in instead." });
 
   const passwordHash = await auth.hashPassword(password);
   let user;
   try {
-    user = db.createUser({ email, name, passwordHash });
+    user = await db.createUser({ email, name, passwordHash });
   } catch (err) {
-    if (String(err.message).includes("UNIQUE")) return res.status(409).json({ error: "An account with this email already exists. Sign in instead." });
+    // 23505 is Postgres's unique_violation; SQLite reports "UNIQUE constraint failed".
+    if (err?.code === "23505" || /UNIQUE/i.test(String(err?.message))) return res.status(409).json({ error: "An account with this email already exists. Sign in instead." });
     throw err;
   }
-  auth.startSession(res, user.id);
+  await auth.startSession(res, user.id);
   res.status(201).json({ user: auth.publicUser(user) });
 }));
 
@@ -392,95 +393,94 @@ app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
   const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!email || !password) return res.status(400).json({ error: "Enter your email and password." });
-  const user = db.findUserByEmail(email);
+  const user = await db.findUserByEmail(email);
   const passwordMatches = await auth.verifyPassword(password, user ? user.password_hash : auth.DUMMY_PASSWORD_HASH);
   if (!user || !passwordMatches) return res.status(401).json({ error: "Invalid email or password." });
-  auth.startSession(res, user.id);
+  await auth.startSession(res, user.id);
   res.json({ user: auth.publicUser(user) });
 }));
 
-app.post("/api/auth/logout", (req, res) => {
-  auth.endSession(req, res);
+app.post("/api/auth/logout", asyncRoute(async (req, res) => {
+  await auth.endSession(req, res);
   res.json({ ok: true });
-});
+}));
 
 app.get("/api/auth/me", (req, res) => {
   res.json({ user: req.user ? auth.publicUser(req.user) : null });
 });
 
-app.get("/api/me/watchlist", auth.requireAuth, (req, res) => {
-  res.json({ items: db.listWatchlist(req.user.id).map(watchlistRowToClient) });
-});
+app.get("/api/me/watchlist", auth.requireAuth, asyncRoute(async (req, res) => {
+  res.json({ items: (await db.listWatchlist(req.user.id)).map(watchlistRowToClient) });
+}));
 
-app.put("/api/me/watchlist/:type/:id", auth.requireAuth, (req, res) => {
+app.put("/api/me/watchlist/:type/:id", auth.requireAuth, asyncRoute(async (req, res) => {
   const type = String(req.params.type).toLowerCase();
   const id = Number(req.params.id);
   const item = parseSavedItem(req.body, type, id);
   if (!item) return res.status(400).json({ error: "Invalid saved title." });
-  if (!db.upsertWatchlistItem(req.user.id, item)) {
+  if (!(await db.upsertWatchlistItem(req.user.id, item))) {
     return res.status(400).json({ error: `Your watchlist is full (max ${db.MAX_WATCHLIST_ITEMS} titles). Remove a title before adding another.` });
   }
   res.status(204).end();
-});
+}));
 
-app.delete("/api/me/watchlist/:type/:id", auth.requireAuth, (req, res) => {
+app.delete("/api/me/watchlist/:type/:id", auth.requireAuth, asyncRoute(async (req, res) => {
   const type = String(req.params.type).toLowerCase();
   const id = Number(req.params.id);
   if (!MEDIA_TYPES.includes(type) || !Number.isInteger(id) || id < 1) return res.status(400).json({ error: "Invalid title." });
-  db.removeWatchlistItem(req.user.id, type, id);
+  await db.removeWatchlistItem(req.user.id, type, id);
   res.status(204).end();
-});
+}));
 
-app.post("/api/me/watchlist/merge", auth.requireAuth, (req, res) => {
+app.post("/api/me/watchlist/merge", auth.requireAuth, asyncRoute(async (req, res) => {
   const input = Array.isArray(req.body?.items) ? req.body.items : null;
   if (!input) return res.status(400).json({ error: "items must be an array." });
   if (input.length > 200) return res.status(400).json({ error: "Too many items to merge (max 200)." });
   const items = input.map((item) => parseSavedItem(item)).filter(Boolean);
-  res.json({ items: db.mergeWatchlist(req.user.id, items).map(watchlistRowToClient) });
-});
+  res.json({ items: (await db.mergeWatchlist(req.user.id, items)).map(watchlistRowToClient) });
+}));
 
-app.post("/api/me/history/mood", auth.requireAuth, (req, res) => {
+app.post("/api/me/history/mood", auth.requireAuth, asyncRoute(async (req, res) => {
   const mood = MOOD_NAMES[String(req.body?.mood || "").trim().toLowerCase()];
   if (!mood) return res.status(400).json({ error: "Unsupported mood." });
-  const result = db.recordMood(req.user.id, mood);
+  const result = await db.recordMood(req.user.id, mood);
   res.json({ recorded: result.recorded, mood });
-});
+}));
 
-app.get("/api/me/history", auth.requireAuth, (req, res) => {
+app.get("/api/me/history", auth.requireAuth, asyncRoute(async (req, res) => {
   const parsed = Number.parseInt(String(req.query.limit ?? "30"), 10);
   const limit = Number.isInteger(parsed) ? Math.min(Math.max(parsed, 1), 100) : 30;
-  const moods = db.getMoodHistory(req.user.id, limit).map((row) => ({ mood: row.mood, created_at: row.created_at }));
-  const moodSummary = db.getMoodSummary(req.user.id).map((row) => ({ mood: row.mood, count: row.count }));
-  const views = db.listViewHistory(req.user.id, limit).map(viewRowToClient);
+  const [moodRows, moodSummary, viewRows, moodCheckins, titlesViewed, savedCount] = await Promise.all([
+    db.getMoodHistory(req.user.id, limit),
+    db.getMoodSummary(req.user.id),
+    db.listViewHistory(req.user.id, limit),
+    db.countMoodHistory(req.user.id),
+    db.countViewHistory(req.user.id),
+    db.countWatchlist(req.user.id),
+  ]);
   res.json({
-    moods,
+    moods: moodRows.map((row) => ({ mood: row.mood, created_at: row.created_at })),
     moodSummary,
-    views,
-    stats: {
-      moodCheckins: db.countMoodHistory(req.user.id),
-      titlesViewed: db.countViewHistory(req.user.id),
-      savedCount: db.countWatchlist(req.user.id),
-      topMood: moodSummary.length ? moodSummary[0].mood : null,
-    },
+    views: viewRows.map(viewRowToClient),
+    stats: { moodCheckins, titlesViewed, savedCount, topMood: moodSummary.length ? moodSummary[0].mood : null },
   });
-});
+}));
 
-app.delete("/api/me/history", auth.requireAuth, (req, res) => {
-  db.clearHistory(req.user.id);
+app.delete("/api/me/history", auth.requireAuth, asyncRoute(async (req, res) => {
+  await db.clearHistory(req.user.id);
   res.json({ ok: true });
-});
+}));
 
 // Downloadable copy of everything stored for the signed-in account (never the password hash).
-app.get("/api/me/export", auth.requireAuth, (req, res) => {
+app.get("/api/me/export", auth.requireAuth, asyncRoute(async (req, res) => {
   const EXPORT_LIMIT = 100000;
-  res.json({
-    exportedAt: new Date().toISOString(),
-    account: auth.publicUser(req.user),
-    watchlist: db.listWatchlist(req.user.id),
-    moodCheckins: db.getMoodHistory(req.user.id, EXPORT_LIMIT),
-    viewHistory: db.listViewHistory(req.user.id, EXPORT_LIMIT),
-  });
-});
+  const [watchlist, moodCheckins, viewHistory] = await Promise.all([
+    db.listWatchlist(req.user.id),
+    db.getMoodHistory(req.user.id, EXPORT_LIMIT),
+    db.listViewHistory(req.user.id, EXPORT_LIMIT),
+  ]);
+  res.json({ exportedAt: new Date().toISOString(), account: auth.publicUser(req.user), watchlist, moodCheckins, viewHistory });
+}));
 
 app.post("/api/me/password", sensitiveLimiter, auth.requireAuth, asyncRoute(async (req, res) => {
   const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
@@ -488,26 +488,26 @@ app.post("/api/me/password", sensitiveLimiter, auth.requireAuth, asyncRoute(asyn
   if (!currentPassword) return res.status(400).json({ error: "Enter your current password." });
   if (newPassword.length < 8 || newPassword.length > 128) return res.status(400).json({ error: "New password must be at least 8 characters (max 128)." });
   if (newPassword === currentPassword) return res.status(400).json({ error: "Choose a new password that is different from your current one." });
-  const account = db.findUserWithHashById(req.user.id);
+  const account = await db.findUserWithHashById(req.user.id);
   if (!account) return res.status(401).json({ error: "Sign in to use this feature." });
   const passwordMatches = await auth.verifyPassword(currentPassword, account.password_hash);
   if (!passwordMatches) return res.status(400).json({ error: "Current password is incorrect." });
   const passwordHash = await auth.hashPassword(newPassword);
   // Ends every existing session, then signs this device in again with a fresh cookie.
-  db.updateUserPassword(account.id, passwordHash);
-  auth.startSession(res, account.id);
+  await db.updateUserPassword(account.id, passwordHash);
+  await auth.startSession(res, account.id);
   res.json({ ok: true });
 }));
 
 app.delete("/api/me", sensitiveLimiter, auth.requireAuth, asyncRoute(async (req, res) => {
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!password) return res.status(400).json({ error: "Enter your password to delete your account." });
-  const account = db.findUserWithHashById(req.user.id);
+  const account = await db.findUserWithHashById(req.user.id);
   if (!account) return res.status(401).json({ error: "Sign in to use this feature." });
   const passwordMatches = await auth.verifyPassword(password, account.password_hash);
   if (!passwordMatches) return res.status(400).json({ error: "Password is incorrect." });
   // Cascades to sessions, watchlist, mood history and view history.
-  db.deleteUser(account.id);
+  await db.deleteUser(account.id);
   auth.clearSession(res);
   res.json({ ok: true });
 }));
@@ -598,8 +598,13 @@ app.get("/api/music", youtubeLimiter, async (req, res) => {
 });
 
 app.get("/api/health", (_req, res) => {
-  // Do not return the keys themselves; this only reports whether the server has them.
-  res.set("Cache-Control", "no-store").json({ ok: true, tmdbKeyConfigured: Boolean(process.env.TMDB_API_KEY), youtubeKeyConfigured: Boolean(process.env.YOUTUBE_API_KEY) });
+  // Do not return the keys themselves; this only reports which services are configured.
+  res.set("Cache-Control", "no-store").json({
+    ok: true,
+    tmdbKeyConfigured: Boolean(process.env.TMDB_API_KEY),
+    youtubeKeyConfigured: Boolean(process.env.YOUTUBE_API_KEY),
+    database: db.kind,
+  });
 });
 
 app.use("/api", (_req, res) => {
@@ -621,19 +626,17 @@ if (require.main === module) {
     process.exit(1);
   });
 
-  // Close the HTTP server and the SQLite handle cleanly so WAL changes are checkpointed.
+  // Close the HTTP server and the local SQLite handle cleanly so WAL changes are checkpointed.
   let shuttingDown = false;
   function shutdown(signal) {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`${signal} received. Shutting down...`);
     server.close(() => {
-      try {
-        db.db.close();
-      } catch {
-        /* Already closed. */
-      }
-      process.exit(0);
+      Promise.resolve()
+        .then(() => db.close())
+        .catch(() => {})
+        .finally(() => process.exit(0));
     });
     setTimeout(() => process.exit(0), 5000).unref();
   }
