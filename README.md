@@ -2,8 +2,10 @@
 
 A responsive mood-based movie and series discovery site with a matching YouTube music player, optional accounts, a synced watchlist and activity history. TMDB and YouTube credentials stay on the server and are never sent to the browser.
 
+**Live demo:** https://moodify-wheat-xi.vercel.app — **Source:** https://github.com/JeewanthaJay/moodify
+
 ## Requirements
-- **Node.js 22.5 or newer** (the built-in `node:sqlite` module stores accounts and history, so there is no native database package to compile)
+- **Node.js 22.5 or newer** (`engines.node` is `22.x`; the built-in `node:sqlite` module stores accounts and history, so there is no native database package to compile)
 - A TMDB API key (v3 auth)
 - A Google API key with YouTube Data API v3 enabled (needed for music discovery)
 
@@ -121,9 +123,23 @@ public/app.js         All browser-side behaviour
 public/favicon.svg    Site icon
 tests/server.test.js  API, CSP and security-header tests
 tests/accounts.test.js Account, password, deletion, watchlist and history tests
+api/index.js          Vercel serverless entry point (exports the Express app)
+vercel.json           Vercel build/route config (all traffic goes through Express)
 data/moodify.db       Auto-created SQLite database (git-ignored)
 .env.example          Environment variable template
 ```
+
+## Deploy on Vercel
+The repo is linked to the Vercel project `jeewanthajays-projects/moodify`; pushes to `main` deploy to production and the CLI can deploy manually:
+
+```bash
+npx vercel --prod
+```
+
+- `vercel.json` bundles `public/**` with the `api/index.js` function and routes every request through the Express app, so the Helmet headers and the strict CSP also apply to the HTML page served on Vercel.
+- Production environment variables set in the Vercel project: `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `DATABASE_PATH=/tmp/moodify.db`, `TRUST_PROXY=1`, `WATCH_REGION=IN`.
+- **SQLite on Vercel is ephemeral.** Serverless functions have no persistent disk, so the database lives in `/tmp` and is lost on cold starts and not shared between instances. Guest features (recommendations, search, details, "Where to watch", music, the local saved list) work normally, but accounts, sessions, the synced watchlist and history can reset at any time on Vercel. For persistent accounts on Vercel, swap the storage in `db.js` for a hosted database (e.g. Turso/libSQL, Neon Postgres or Vercel Postgres) and set its credentials as environment variables; or deploy the same repo to a host with a persistent disk (Render, Railway, Fly.io, a VPS) and point `DATABASE_PATH` at that volume.
+- Rate limits, the YouTube search cache and the daily search budget are in-memory per function instance, so on serverless they reset on cold starts and are not shared between instances.
 
 ## Security notes
 - **Content Security Policy** is enabled through Helmet. `default-src` is `'self'`; scripts and frames are allowed only from YouTube and jsDelivr for the face-expression library/weights; styles are `'self'` only. Inline scripts, inline style attributes and inline event handlers are not allowed.
@@ -151,7 +167,7 @@ The 27 tests run fully offline against an in-memory database with mocked TMDB/Yo
 - This is a launch-preparation starter, not a complete security audit. Before a public launch, also add a privacy policy, cookie/consent notice if you add analytics, email verification and password reset, and test camera permissions over HTTPS. If you run more than one server instance, move rate limiting to a shared store and the database to a client/server database.
 
 ## Public hosting checklist
-1. Choose a Node.js 22.5+ host that supports Express apps and **persistent disk storage** if you keep SQLite. Many free tiers have ephemeral filesystems that wipe `data/moodify.db` on redeploy/restart; attach a persistent volume and point `DATABASE_PATH` at it, or migrate to a managed database.
+1. Choose a Node.js 22.x host that supports Express apps and **persistent disk storage** if you keep SQLite. Many free tiers (including Vercel serverless functions, which fall back to `/tmp/moodify.db`) have ephemeral filesystems that wipe the SQLite file on redeploy/cold start; use a persistent volume and point `DATABASE_PATH` at it, or migrate to a managed/hosted database. See "Deploy on Vercel" above for what works on Vercel today.
 2. Deploy the project folder/repository and use `npm install` during build and `npm start` to run it.
 3. In the host's Environment Variables settings, add `TMDB_API_KEY`, `YOUTUBE_API_KEY`, `NODE_ENV=production`, and `TRUST_PROXY=1` (if behind one proxy hop). Do not upload `.env.local` or expose either key in frontend JavaScript.
 4. Make sure HTTPS is enabled; production session cookies are `Secure`.
