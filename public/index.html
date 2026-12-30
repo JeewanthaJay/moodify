@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0c0d12">
+  <meta name="description" content="Moodify turns your mood into movie and series picks, plus a matching soundtrack discovered live on YouTube.">
+  <meta property="og:title" content="Moodify — Find your next feeling">
+  <meta property="og:description" content="Mood-based movie and series picks with a matching YouTube soundtrack, a synced watchlist and mood history.">
+  <meta property="og:type" content="website">
+  <title>Moodify — Find your next feeling</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<noscript><div class="noscript-note">Moodify needs JavaScript enabled to load recommendations, music and accounts.</div></noscript>
+<main class="shell">
+  <header class="topbar">
+    <a class="brand" id="brandLink" href="#top">
+      <span class="brandmark" aria-hidden="true">
+        <svg viewBox="0 0 48 48" focusable="false">
+          <defs>
+            <linearGradient id="moodifyMarkGrad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#ffe6b8"/>
+              <stop offset=".5" stop-color="#f3b95f"/>
+              <stop offset="1" stop-color="#d98d2f"/>
+            </linearGradient>
+          </defs>
+          <rect x="1" y="1" width="46" height="46" rx="14" fill="url(#moodifyMarkGrad)"/>
+          <circle cx="23" cy="25" r="13.5" fill="#15121a"/>
+          <path d="M19.5 18 19.5 32 31.5 25Z" fill="#ffd79a"/>
+          <circle cx="37.5" cy="10.5" r="4" fill="#74d6c4"/>
+        </svg>
+      </span>
+      <span class="brand-word">moodify<span class="brand-dot">.</span></span>
+    </a>
+    <div class="top-actions">
+      <div class="status-pill"><i class="status-dot"></i><span id="connectionLabel">Connecting to TMDB</span></div>
+      <button class="quiet-btn" id="savedToggle" type="button">♡ Saved <span id="savedCount">0</span></button>
+      <button class="quiet-btn account-btn" id="accountBtn" type="button" aria-label="Sign in or create an account"><span class="account-avatar" id="accountAvatar" aria-hidden="true">👤</span><span id="accountLabel">Sign in</span></button>
+    </div>
+  </header>
+
+  <section class="hero" id="top">
+    <div>
+      <div class="eyebrow">A LITTLE CHECK-IN, A BETTER WATCHLIST</div>
+      <h1>Find your next<br><em>feeling.</em></h1>
+      <p>Tell Moodify what kind of day you're having. Discover films and series that fit your vibe, explore details and trailers, and save the ones you want to come back to. Sign in to keep your watchlist, mood check-ins and viewing history across devices.</p>
+    </div>
+    <div class="hero-art" aria-label="Moodify logo over a glowing amber backdrop">
+      <div class="orb"></div>
+      <div class="hero-emblem" aria-hidden="true">
+        <svg viewBox="0 0 48 48" focusable="false">
+          <rect x="1" y="1" width="46" height="46" rx="14" fill="url(#moodifyMarkGrad)"/>
+          <circle cx="23" cy="25" r="13.5" fill="#15121a"/>
+          <path d="M19.5 18 19.5 32 31.5 25Z" fill="#ffd79a"/>
+          <circle cx="37.5" cy="10.5" r="4" fill="#74d6c4"/>
+        </svg>
+      </div>
+      <div class="float-card fc-one">✦ Today's vibe<b id="heroMood">Chill mood</b></div>
+      <div class="float-card fc-two">✧ Your next favorite<b>is out there</b></div>
+      <div class="float-card fc-three">● Mood matched</div>
+    </div>
+  </section>
+
+  <div class="workspace">
+    <aside class="panel">
+      <div class="panel-title"><h2>How are you feeling?</h2><span class="step">01 / MOOD</span></div>
+      <p class="muted">Pick the vibe that feels closest. You can change it anytime.</p>
+      <div class="moods" id="moods">
+        <button class="mood" type="button" data-mood="Happy"><span class="emoji" aria-hidden="true">☀️</span><span>Happy</span></button>
+        <button class="mood active" type="button" data-mood="Chill"><span class="emoji" aria-hidden="true">☁️</span><span>Chill</span></button>
+        <button class="mood" type="button" data-mood="Emotional"><span class="emoji" aria-hidden="true">🌧️</span><span>Emotional</span></button>
+        <button class="mood" type="button" data-mood="Hyped"><span class="emoji" aria-hidden="true">⚡</span><span>Hyped</span></button>
+        <button class="mood" type="button" data-mood="Romantic"><span class="emoji" aria-hidden="true">💗</span><span>Romantic</span></button>
+        <button class="mood" type="button" data-mood="Bored"><span class="emoji" aria-hidden="true">🪐</span><span>Bored</span></button>
+      </div>
+      <button class="btn primary full" id="findBtn" type="button">Find my vibe <span aria-hidden="true">↗</span></button>
+      <div class="toast" id="feedback" aria-live="polite"></div>
+      <div class="divider"></div>
+      <label class="field-label" for="searchInput">Or search a title directly</label>
+      <form class="search-wrap" id="quickSearch">
+        <input class="search-input" id="searchInput" type="search" placeholder="Try Interstellar, Wednesday…" minlength="2" autocomplete="off">
+        <button class="btn" type="submit">Search</button>
+      </form>
+      <p class="small-note">Searches live movie and TV data. Search results are shown in the main panel.</p>
+      <details class="camera-tools">
+        <summary>Optional camera mood suggestion</summary>
+        <p>Only turn this on if you want to. Your camera feed is processed locally in this browser and is not uploaded by Moodify. Facial-expression estimates can be wrong; manual selection is always available.</p>
+        <video id="cameraVideo" autoplay muted playsinline></video>
+        <div class="camera-actions">
+          <button class="btn" id="startCamera" type="button">Enable camera</button>
+          <button class="btn" id="stopCamera" type="button" disabled>Turn off</button>
+          <button class="btn primary hidden" id="useDetected" type="button">Use suggestion</button>
+        </div>
+        <p id="cameraStatus" aria-live="polite">Camera is off.</p>
+        <p id="expressionStatus"></p>
+      </details>
+    </aside>
+
+    <section class="right-column">
+      <div class="search-panel">
+        <input class="search-input" id="mainSearch" type="search" placeholder="Search movies, shows, stories…" autocomplete="off" aria-label="Search movies and shows">
+        <button class="btn primary" id="mainSearchBtn" type="button">Search titles ↗</button>
+      </div>
+
+      <div class="section-head" id="resultHead">
+        <div>
+          <div class="eyebrow">CURATED FOR YOUR VIBE</div>
+          <h2 id="resultTitle">Your chill mix</h2>
+          <p id="resultSub">Easy-going picks for your current mood.</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn shuffle-btn" id="shuffleRecommendations" type="button">↻ More picks</button>
+          <button class="btn" id="surpriseBtn" type="button" title="Open a random title from the picks on screen">🎲 Surprise me</button>
+          <button class="btn" id="shareMood" type="button" title="Copy a link that opens Moodify with this mood and tab">🔗 Share mood</button>
+          <span class="data-pill" id="dataBadge">● Live TMDB data</span>
+        </div>
+      </div>
+
+      <nav class="tabs" id="tabs" aria-label="Content type">
+        <button class="tab active" type="button" data-type="All">✦ For you</button>
+        <button class="tab" type="button" data-type="Movies">Movies</button>
+        <button class="tab" type="button" data-type="Series">Series</button>
+        <button class="tab" type="button" data-type="Music">♫ Music player</button>
+        <button class="tab" type="button" data-type="History">🕘 History</button>
+      </nav>
+
+      <div class="grid" id="recommendations" aria-live="polite">
+        <div class="state-box">Finding a few good things for your mood…</div>
+      </div>
+
+      <div id="musicArea" class="hidden">
+        <div class="section-head">
+          <div>
+            <h2 id="extraTitle">Music for your mood</h2>
+            <p>Discover fresh, mood-matched music directly from YouTube.</p>
+          </div>
+          <button class="btn shuffle-btn" id="shuffleMusic" type="button">↻ New songs</button>
+        </div>
+        <div class="music-moods" id="musicMoodButtons" aria-label="Music mood"></div>
+        <div class="music-player-wrap">
+          <div class="music-copy">
+            <div class="eyebrow">YOUR SOUNDTRACK</div>
+            <h3 id="musicTrackTitle">Chill mix</h3>
+            <p id="musicTrackDescription">Searching YouTube for songs that fit your mood.</p>
+            <p class="music-note">Choose a song below to play it here in Moodify. Playback uses the YouTube player; availability and ads depend on YouTube and the track.</p>
+            <div class="music-list-meta"><strong>Suggested songs</strong><span id="musicSongCount">Loading music…</span></div>
+            <input class="music-search" id="musicSearch" type="search" placeholder="Filter songs or artists…" aria-label="Filter suggested songs">
+            <div class="track-list" id="musicTrackList" aria-label="Suggested songs"></div>
+          </div>
+          <div class="music-deck">
+            <div class="music-video-frame"><div id="youtubePlayer"></div></div>
+            <div class="now-playing">
+              <div class="music-disc" aria-hidden="true">♫</div>
+              <div class="now-meta"><strong id="nowPlayingTitle">Choose a song</strong><span id="nowPlayingArtist">Moodify music suggestions</span></div>
+              <span id="playState" class="data-pill">Ready</span>
+            </div>
+            <div class="player-controls">
+              <button id="prevTrack" type="button" aria-label="Previous song" title="Previous song">⏮</button>
+              <button id="playPauseTrack" class="main-play" type="button" aria-label="Play or pause" title="Play or pause">▶</button>
+              <button id="nextTrack" type="button" aria-label="Next song" title="Next song">⏭</button>
+            </div>
+            <p class="player-hint">Tip: press a song in the suggested list to play it. If a video is blocked by its owner or unavailable in your region, try another suggestion.</p>
+          </div>
+        </div>
+      </div>
+
+      <div id="historyArea" class="hidden">
+        <div class="section-head">
+          <div>
+            <div class="eyebrow">YOUR ACTIVITY</div>
+            <h2 id="historyHeading">Your history</h2>
+            <p>Mood check-ins and titles you opened, saved to your account.</p>
+          </div>
+          <div class="head-actions">
+            <button class="btn" id="refreshHistory" type="button">↻ Refresh</button>
+            <button class="btn danger-btn" id="clearHistory" type="button">Clear history</button>
+          </div>
+        </div>
+        <div id="historyContent" aria-live="polite"></div>
+      </div>
+    </section>
+  </div>
+
+  <footer class="footer">
+    <span class="footer-brand"><svg class="footer-mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="1" y="1" width="46" height="46" rx="14" fill="url(#moodifyMarkGrad)"/><circle cx="23" cy="25" r="13.5" fill="#15121a"/><path d="M19.5 18 19.5 32 31.5 25Z" fill="#ffd79a"/><circle cx="37.5" cy="10.5" r="4" fill="#74d6c4"/></svg> moodify<span class="brand-dot">.</span></span>
+    Moodify is an independent discovery project. This product uses the TMDB API but is not endorsed or certified by TMDB.<br>
+    <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer">Movie and TV data provided by TMDB</a> · Music discovery and playback are provided by YouTube; Moodify does not host audio files.
+  </footer>
+</main>
+
+<div class="modal" id="detailModal" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+  <div class="modal-card">
+    <button class="modal-close" id="closeModal" type="button" aria-label="Close details">×</button>
+    <div id="detailContent"></div>
+  </div>
+</div>
+
+<div class="modal" id="accountModal" role="dialog" aria-modal="true" aria-labelledby="accountModalTitle">
+  <div class="modal-card account-card">
+    <button class="modal-close" id="closeAccountModal" type="button" aria-label="Close account dialog">×</button>
+    <div class="account-body">
+      <div class="eyebrow" id="accountEyebrow">ACCOUNT</div>
+      <h2 id="accountModalTitle">Sign in to Moodify</h2>
+      <p class="muted" id="accountIntro">Save your watchlist, mood check-ins and viewed titles across devices.</p>
+
+      <div id="accountForms">
+        <div class="auth-tabs" role="tablist" aria-label="Account action">
+          <button class="auth-tab active" type="button" data-auth-mode="login">Sign in</button>
+          <button class="auth-tab" type="button" data-auth-mode="register">Create account</button>
+        </div>
+        <form id="authForm" novalidate>
+          <div class="auth-field hidden" id="nameField">
+            <label class="field-label" for="authName">Name (optional)</label>
+            <input class="search-input" id="authName" type="text" maxlength="60" autocomplete="name">
+          </div>
+          <div class="auth-field">
+            <label class="field-label" for="authEmail">Email</label>
+            <input class="search-input" id="authEmail" type="email" maxlength="254" autocomplete="email" required>
+          </div>
+          <div class="auth-field">
+            <label class="field-label" for="authPassword">Password</label>
+            <input class="search-input" id="authPassword" type="password" maxlength="128" autocomplete="current-password" required>
+          </div>
+          <p class="small-note" id="authHint">Use the email and password you registered with.</p>
+          <div class="auth-message" id="authMessage" role="alert"></div>
+          <button class="btn primary full" id="authSubmit" type="submit">Sign in</button>
+        </form>
+      </div>
+
+      <div id="accountProfile" class="hidden">
+        <div class="profile-card">
+          <span class="profile-avatar" id="profileAvatar" aria-hidden="true">M</span>
+          <div class="profile-copy">
+            <strong id="accountProfileName"></strong>
+            <span id="accountProfileEmail"></span>
+            <small id="accountProfileMeta"></small>
+          </div>
+        </div>
+        <div class="profile-actions">
+          <button class="btn primary" id="profileHistoryBtn" type="button">🕘 View history</button>
+          <button class="btn" id="exportDataBtn" type="button">⬇ Export my data</button>
+          <button class="btn" id="signOutBtn" type="button">Sign out</button>
+        </div>
+        <p class="small-note">Signing out clears the saved list stored on this device. Your watchlist and history stay on your account.</p>
+
+        <details class="account-tools" id="passwordTools">
+          <summary>Change password</summary>
+          <form id="passwordForm" novalidate>
+            <div class="auth-field">
+              <label class="field-label" for="currentPassword">Current password</label>
+              <input class="search-input" id="currentPassword" type="password" maxlength="128" autocomplete="current-password" required>
+            </div>
+            <div class="auth-field">
+              <label class="field-label" for="newPassword">New password</label>
+              <input class="search-input" id="newPassword" type="password" maxlength="128" autocomplete="new-password" minlength="8" required>
+            </div>
+            <p class="small-note">Use at least 8 characters. Changing your password signs out your other devices.</p>
+            <div class="auth-message" id="passwordMessage" role="alert"></div>
+            <button class="btn primary full" id="passwordSubmit" type="submit">Update password</button>
+          </form>
+        </details>
+
+        <details class="account-tools danger-zone" id="deleteTools">
+          <summary>Delete account</summary>
+          <p class="small-note">This permanently removes your account, saved titles, mood check-ins and viewing history. It cannot be undone.</p>
+          <form id="deleteForm" novalidate>
+            <div class="auth-field">
+              <label class="field-label" for="deletePassword">Confirm your password</label>
+              <input class="search-input" id="deletePassword" type="password" maxlength="128" autocomplete="current-password" required>
+            </div>
+            <div class="auth-message" id="deleteMessage" role="alert"></div>
+            <button class="btn danger-btn full" id="deleteSubmit" type="submit">Permanently delete account</button>
+          </form>
+        </details>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- face-api.js and the YouTube IFrame API are loaded on demand from app.js. -->
+<script src="/app.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+.env
+.env.local
+.env.*.local
+.git/
+node_modules/
+data/
+*.db
+*.db-wal
+*.db-shm
+tests/
+.vercel/
